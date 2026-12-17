@@ -1,0 +1,510 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+    <meta charset="UTF-8" />
+    <title>WebChat SignalR — Рівень 3</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/8.0.7/signalr.min.js"></script>
+    <style>
+        *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            font-family: system-ui, -apple-system, sans-serif;
+            background: #0f172a;
+            color: #e2e8f0;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+        }
+        #auth-screen {
+            margin: auto;
+            width: 360px;
+            background: #1e293b;
+            border: 1px solid #334155;
+            border-radius: 12px;
+            padding: 24px;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+        #auth-screen h2 { font-size: 18px; margin-bottom: 4px; }
+        #auth-screen input {
+            width: 100%;
+            background: #0f172a;
+            border: 1px solid #334155;
+            border-radius: 8px;
+            padding: 10px 12px;
+            color: #e2e8f0;
+        }
+        .auth-actions { display: flex; gap: 8px; margin-top: 4px; }
+        .auth-actions button {
+            flex: 1;
+            padding: 10px;
+            border: none;
+            border-radius: 8px;
+            font-weight: 600;
+            cursor: pointer;
+        }
+        .btn-primary { background: #3b82f6; color: #fff; }
+        .btn-secondary { background: #334155; color: #e2e8f0; }
+        #auth-error { color: #f87171; font-size: 13px; min-height: 18px; }
+
+        #chat-app {
+            display: none;
+            grid-template-columns: 240px 1fr;
+            height: 100vh;
+        }
+        #sidebar {
+            background: #1e293b;
+            padding: 16px;
+            border-right: 1px solid #334155;
+            display: flex;
+            flex-direction: column;
+            gap: 18px;
+            overflow-y: auto;
+        }
+        #sidebar h3 {
+            font-size: 12px;
+            color: #94a3b8;
+            text-transform: uppercase;
+            margin-bottom: 8px;
+        }
+        .nav-btn {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            width: 100%;
+            text-align: left;
+            background: none;
+            border: none;
+            color: #cbd5e1;
+            padding: 8px 10px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 14px;
+            margin-bottom: 4px;
+        }
+        .nav-btn:hover, .nav-btn.active { background: #334155; color: #fff; }
+        .status-dot {
+            display: inline-block;
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            margin-right: 6px;
+            background: #64748b;
+        }
+        .status-dot.online { background: #22c55e; }
+        .badge {
+            background: #ef4444;
+            color: #fff;
+            font-size: 11px;
+            font-weight: 700;
+            padding: 2px 6px;
+            border-radius: 999px;
+        }
+
+        #main { display: flex; flex-direction: column; min-width: 0; }
+        header {
+            background: #1e293b;
+            padding: 14px 24px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-bottom: 1px solid #334155;
+        }
+        .header-meta { display: flex; gap: 14px; align-items: center; font-size: 13px; }
+        #online { color: #22c55e; font-weight: 600; }
+        .btn-logout {
+            background: #334155;
+            color: #e2e8f0;
+            border: none;
+            border-radius: 6px;
+            padding: 6px 10px;
+            cursor: pointer;
+            font-size: 12px;
+        }
+        #messages {
+            flex: 1;
+            overflow-y: auto;
+            padding: 16px 24px;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+        .msg { max-width: 70%; padding: 10px 14px; border-radius: 12px; word-break: break-word; }
+        .msg.chat { background: #1e293b; align-self: flex-start; }
+        .msg.system {
+            background: transparent;
+            align-self: center;
+            font-size: 12px;
+            color: #94a3b8;
+            font-style: italic;
+        }
+        .msg .meta { font-size: 11px; color: #94a3b8; margin-bottom: 4px; }
+        #typing-indicator {
+            min-height: 20px;
+            padding: 0 24px 6px;
+            font-size: 12px;
+            color: #94a3b8;
+            font-style: italic;
+        }
+        footer {
+            background: #1e293b;
+            padding: 14px 24px;
+            display: flex;
+            gap: 10px;
+            border-top: 1px solid #334155;
+        }
+        #msg-input {
+            flex: 1;
+            background: #0f172a;
+            border: 1px solid #334155;
+            border-radius: 8px;
+            padding: 10px 14px;
+            color: #e2e8f0;
+            font-size: 14px;
+        }
+        button.send {
+            background: #3b82f6;
+            color: #fff;
+            border: none;
+            border-radius: 8px;
+            padding: 10px 20px;
+            cursor: pointer;
+            font-weight: 600;
+        }
+    </style>
+</head>
+<body>
+    <div id="auth-screen">
+        <h2>Вхід або реєстрація</h2>
+        <input id="auth-username" type="text" placeholder="Ім'я користувача (напр. alice)" />
+        <input id="auth-password" type="password" placeholder="Пароль" />
+        <div class="auth-actions">
+            <button class="btn-primary" onclick="submitAuth('login')">Увійти</button>
+            <button class="btn-secondary" onclick="submitAuth('register')">Реєстрація</button>
+        </div>
+        <div id="auth-error"></div>
+    </div>
+
+    <div id="chat-app">
+        <aside id="sidebar">
+            <div>
+                <h3>Кімнати</h3>
+                <button class="nav-btn active" data-room="general" onclick="selectRoom('general')">
+                    <span># general</span>
+                </button>
+                <button class="nav-btn" data-room="tech" onclick="selectRoom('tech')">
+                    <span># tech</span>
+                </button>
+                <button class="nav-btn" data-room="random" onclick="selectRoom('random')">
+                    <span># random</span>
+                </button>
+            </div>
+
+            <div>
+                <h3>Приватні діалоги</h3>
+                <div id="users-list"></div>
+            </div>
+        </aside>
+
+        <section id="main">
+            <header>
+                <strong id="target-title">#general</strong>
+                <div class="header-meta">
+                    <span id="current-user-label"></span>
+                    <span id="online">0 користувачів онлайн</span>
+                    <button class="btn-logout" onclick="logout()">Вийти</button>
+                </div>
+            </header>
+            <div id="messages"></div>
+            <div id="typing-indicator"></div>
+            <footer>
+                <input id="msg-input" type="text" placeholder="Напишіть повідомлення..."
+                       oninput="handleInput()"
+                       onkeydown="if(event.key==='Enter') sendMessage()" />
+                <button class="send" onclick="sendMessage()">Надіслати</button>
+            </footer>
+        </section>
+    </div>
+
+    <script>
+        const TOKEN_KEY = 'webchat_jwt_token';
+        const USER_KEY = 'webchat_jwt_user';
+
+        let token = sessionStorage.getItem(TOKEN_KEY);
+        let currentUser = JSON.parse(sessionStorage.getItem(USER_KEY) || 'null');
+        let connection = null;
+        let mode = 'room'; // 'room' | 'dm'
+        let currentRoom = 'general';
+        let currentDmUser = null; // { id, username }
+        let usersCache = [];
+        let unreadDm = {}; // userId -> count
+        let lastTypingSent = 0;
+        let typingClearTimer = null;
+
+        if (token && currentUser) {
+            bootChat();
+        }
+
+        async function submitAuth(action) {
+            const username = document.getElementById('auth-username').value.trim();
+            const password = document.getElementById('auth-password').value;
+            const errEl = document.getElementById('auth-error');
+            errEl.textContent = '';
+
+            const res = await fetch(`/api/auth/${action}`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ username, password })
+            });
+
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) {
+                errEl.textContent = data.error || 'Помилка автентифікації.';
+                return;
+            }
+
+            token = data.accessToken;
+            currentUser = data.user;
+            sessionStorage.setItem(TOKEN_KEY, token);
+            sessionStorage.setItem(USER_KEY, JSON.stringify(currentUser));
+            await bootChat();
+        }
+
+        async function logout() {
+            sessionStorage.removeItem(TOKEN_KEY);
+            sessionStorage.removeItem(USER_KEY);
+            token = null;
+            currentUser = null;
+            if (connection) {
+                await connection.stop();
+                connection = null;
+            }
+            document.getElementById('chat-app').style.display = 'none';
+            document.getElementById('auth-screen').style.display = 'flex';
+        }
+
+        async function bootChat() {
+            document.getElementById('auth-screen').style.display = 'none';
+            document.getElementById('chat-app').style.display = 'grid';
+            document.getElementById('current-user-label').textContent = `@${currentUser.username}`;
+
+            await loadUsers();
+
+            connection = new signalR.HubConnectionBuilder()
+                .withUrl('/hub/chat', {
+                    accessTokenFactory: () => token
+                })
+                .withAutomaticReconnect()
+                .build();
+
+            connection.on('ReceiveHistory', (roomName, history) => {
+                if (mode === 'room' && roomName === currentRoom) {
+                    const box = document.getElementById('messages');
+                    box.innerHTML = '';
+                    history.forEach(m => appendRoomMessage(m));
+                }
+            });
+
+            connection.on('ReceiveMessage', (message) => {
+                if (mode === 'room' && (!message.roomName || message.roomName === currentRoom)) {
+                    appendRoomMessage(message);
+                }
+            });
+
+            connection.on('ReceivePrivateMessage', (pm) => {
+                const peerId = pm.senderUserId === currentUser.id ? pm.recipientUserId : pm.senderUserId;
+                const isActiveDm = mode === 'dm' && currentDmUser && currentDmUser.id === peerId;
+
+                if (isActiveDm) {
+                    appendDmMessage(pm);
+                } else if (pm.senderUserId !== currentUser.id) {
+                    unreadDm[peerId] = (unreadDm[peerId] || 0) + 1;
+                    renderUsers();
+                }
+            });
+
+            connection.on('UserTyping', (typingUser, roomName) => {
+                if (mode === 'room' && roomName === currentRoom && typingUser !== currentUser.username) {
+                    const el = document.getElementById('typing-indicator');
+                    el.textContent = `${typingUser} друкує...`;
+                    clearTimeout(typingClearTimer);
+                    typingClearTimer = setTimeout(() => {
+                        el.textContent = '';
+                    }, 2000);
+                }
+            });
+
+            connection.on('UserCountChanged', (count) => {
+                updateOnlineLabel(count);
+            });
+
+            connection.on('PresenceChanged', async () => {
+                await loadUsers();
+            });
+
+            connection.onreconnected(async () => {
+                if (mode === 'room') {
+                    await connection.invoke('JoinRoom', currentRoom);
+                }
+                await loadUsers();
+            });
+
+            await connection.start();
+            await connection.invoke('JoinRoom', currentRoom);
+        }
+
+        function updateOnlineLabel(count) {
+            document.getElementById('online').textContent = `${count} користувачів онлайн`;
+        }
+
+        async function loadUsers() {
+            const res = await fetch('/api/users', {
+                headers: { Authorization: `Bearer ${token}` }
+            });
+            if (!res.ok) return;
+            usersCache = await res.json();
+            const onlineCount = usersCache.filter(u => u.online).length;
+            updateOnlineLabel(onlineCount);
+            renderUsers();
+        }
+
+        function renderUsers() {
+            const container = document.getElementById('users-list');
+            container.innerHTML = '';
+
+            usersCache
+                .filter(u => u.id !== currentUser.id)
+                .forEach(u => {
+                    const btn = document.createElement('button');
+                    btn.className = 'nav-btn' + (mode === 'dm' && currentDmUser?.id === u.id ? ' active' : '');
+                    const count = unreadDm[u.id] || 0;
+                    btn.innerHTML = `
+                        <span><span class="status-dot ${u.online ? 'online' : ''}"></span>${escapeHtml(u.username)}</span>
+                        ${count > 0 ? `<span class="badge">${count}</span>` : ''}
+                    `;
+                    btn.onclick = () => selectDm(u);
+                    container.appendChild(btn);
+                });
+        }
+
+        async function selectRoom(room) {
+            if (mode === 'room' && room === currentRoom) return;
+
+            if (mode === 'room') {
+                await connection.invoke('LeaveRoom', currentRoom);
+            }
+
+            mode = 'room';
+            currentRoom = room;
+            currentDmUser = null;
+            document.getElementById('target-title').textContent = `#${room}`;
+            document.getElementById('typing-indicator').textContent = '';
+            document.getElementById('messages').innerHTML = '';
+
+            document.querySelectorAll('[data-room]').forEach(b => {
+                b.classList.toggle('active', b.dataset.room === room);
+            });
+            renderUsers();
+
+            await connection.invoke('JoinRoom', room);
+        }
+
+        async function selectDm(user) {
+            if (mode === 'room') {
+                await connection.invoke('LeaveRoom', currentRoom);
+            }
+
+            mode = 'dm';
+            currentDmUser = user;
+            unreadDm[user.id] = 0;
+
+            document.getElementById('target-title').textContent = `ПП: ${user.username}`;
+            document.getElementById('typing-indicator').textContent = '';
+            document.querySelectorAll('[data-room]').forEach(b => b.classList.remove('active'));
+            renderUsers();
+
+            const box = document.getElementById('messages');
+            box.innerHTML = '';
+
+            const res = await fetch(`/api/messages/private/${user.id}`, {
+                headers: { Authorization: `Bearer ${token}` }
+            });
+            if (res.ok) {
+                const history = await res.json();
+                history.forEach(pm => appendDmMessage(pm));
+            }
+        }
+
+        function handleInput() {
+            if (mode !== 'room' || !connection) return;
+            const now = Date.now();
+            if (now - lastTypingSent >= 1000) {
+                lastTypingSent = now;
+                connection.invoke('StartTyping', currentRoom).catch(() => {});
+            }
+        }
+
+        async function sendMessage() {
+            const input = document.getElementById('msg-input');
+            const text = input.value.trim();
+            if (!text || !connection) return;
+
+            if (mode === 'room') {
+                await connection.invoke('SendMessageToRoom', currentRoom, text);
+            } else if (mode === 'dm' && currentDmUser) {
+                await connection.invoke('SendPrivateMessage', currentDmUser.id, text);
+            }
+
+            input.value = '';
+            document.getElementById('typing-indicator').textContent = '';
+        }
+
+        function appendRoomMessage(message) {
+            const box = document.getElementById('messages');
+            const el = document.createElement('div');
+            el.className = `msg ${message.type === 0 ? 'chat' : 'system'}`;
+
+            if (message.type === 0) {
+                const meta = document.createElement('div');
+                meta.className = 'meta';
+                meta.textContent = `${message.username} · ${new Date(message.timestamp).toLocaleTimeString()}`;
+
+                const body = document.createElement('div');
+                body.textContent = message.text;
+
+                el.append(meta, body);
+            } else {
+                el.textContent = message.text;
+            }
+
+            box.appendChild(el);
+            box.scrollTop = box.scrollHeight;
+        }
+
+        function appendDmMessage(pm) {
+            const box = document.getElementById('messages');
+            const el = document.createElement('div');
+            el.className = 'msg chat';
+
+            const meta = document.createElement('div');
+            meta.className = 'meta';
+            meta.textContent = `${pm.senderUsername} → ${pm.senderUserId === currentUser.id ? currentDmUser?.username : 'ви'} · ${new Date(pm.createdAt).toLocaleTimeString()}`;
+
+            const body = document.createElement('div');
+            body.textContent = pm.text;
+
+            el.append(meta, body);
+            box.appendChild(el);
+            box.scrollTop = box.scrollHeight;
+        }
+
+        function escapeHtml(str) {
+            return String(str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;');
+        }
+    </script>
+</body>
+</html>
